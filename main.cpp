@@ -20,6 +20,7 @@ void viewCustomer(sqlite3 *);
 int mainMenu();
 void printCustomerPage(sqlite3_stmt *, int, int);
 void printRentalPage(sqlite3_stmt *, int, int);
+void addRental(sqlite3 *);
 	
 int main()
 {
@@ -50,10 +51,19 @@ int main()
 	{
 		switch (choice) 
 		{
-			case 1: viewRental(mydb); break;
-			case 2: viewCustomer(mydb); break;
-			case -1: return 0;
-			default: cout << "That is not a valid choice." << endl;
+			case 1: 
+				viewRental(mydb); 
+				break;
+			case 2: 
+				viewCustomer(mydb); 
+				break;
+			case 3: 
+				addRental(mydb); 
+				break;
+			case -1: 
+				return 0;
+			default: 
+				cout << "That is not a valid choice." << endl;
 		}
 		cout << "\n\n";
 		choice = mainMenu();
@@ -66,6 +76,7 @@ void printMainMenu()
 	cout << "Please choose an option (enter -1 to quit):  " << endl;
 	cout << "1. View the rentals for a customer" << endl;
 	cout << "2. View Customer Information" << endl;
+	cout << "3. Add a New Rental" << endl;
 	cout << "Enter Choice: ";
 }
 
@@ -393,7 +404,7 @@ void viewCustomer(sqlite3 *db)
 		}
 		cout << "That is not a valid choice! Try again!" << endl;
 		cout << "There are " << totalRows << " rows in the result. How many do you want to see per page?" << endl;
-		cin >> rowsPerPage;
+		cin >> rowsPerPage; 
 	}
 
 	//adjust rowsPerPage if it exceeds totalRows
@@ -495,6 +506,308 @@ void viewCustomer(sqlite3 *db)
 
 	
  }
+
+void addRental(sqlite3 *db) {
+
+	//
+	vector<int> customerIDs;
+	vector<string> firstNames;
+	vector<string> lastNames;
+
+	string query = "SELECT customer_id, first_name, last_name FROM customer ORDER BY customer_id";
+	sqlite3_stmt *pRes = nullptr; //handle for the prepared statement
+
+	//prepare the SQL statement
+	if (sqlite3_prepare_v2(db, query.c_str(), -1, &pRes, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(pRes); 
+		return;
+	}
+
+	//retriving customer records 
+	while (sqlite3_step(pRes) == SQLITE_ROW) {
+		customerIDs.push_back(sqlite3_column_int(pRes, 0)); //first column is the customer_id, which is an integer
+		firstNames.push_back(reinterpret_cast<const char*>(sqlite3_column_text(pRes, 1))); //second column is the first_name, which is a string
+		lastNames.push_back(reinterpret_cast<const char*>(sqlite3_column_text(pRes, 2))); //third column is the last_name, which is a string
+	}
+
+	//releases prepared statement
+	sqlite3_finalize(pRes);
+	
+	//check to see if there are customers
+	if (customerIDs.empty()) {
+    	cout << "There are no customers available." << endl;
+    	return;
+	}
+
+	//customer menu
+	cout << "Please choose an option (enter -1 to quit): " << endl;
+	//displaying customer information stored in the vector
+	for (int i =0; i < customerIDs.size(); i++){
+		cout << i +1 << ". " << customerIDs[i] << " - " << firstNames[i] << " " << lastNames[i] << endl;
+	}
+
+	//user selection
+	int choice = 0;
+	cout << "Enter Choice: ";
+	cin >> choice;
+
+	//validate user input for customer choice
+	while (!cin || choice < 1 || choice > customerIDs.size()) {
+		//clear the error state of cin and ignore the rest of the line to prevent infinite loop
+		if (!cin) {
+			cin.clear();
+			cin.ignore(INT_MAX, '\n');
+		}
+		cout << "That is not a valid choice! Try again!" << endl;
+		cout << "Enter Choice: ";
+		cin >> choice;
+	}
+
+	int selectedCustomerID = customerIDs[choice - 1]; //adjust for 0-based index
+
+
+	//movie 
+	vector<int> inventoryIDs;
+	vector<string> filmTitles;
+
+	//movie query
+	string filmQuery = "SELECT inventory.inventory_id, film.title "
+		"FROM inventory "
+		"JOIN film ON inventory.film_id = film.film_id "
+		"WHERE inventory.inventory_id NOT IN "
+		"(SELECT inventory_id FROM rental WHERE return_date IS NULL) "//excludes rentals with an active rental
+		"ORDER BY film.title";
+	
+	sqlite3_stmt *filmResult = nullptr; //handle for the prepared statement
+
+	if (sqlite3_prepare_v2(db, filmQuery.c_str(), -1, &filmResult, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(filmResult); 
+		return;
+	}
+
+	while (sqlite3_step(filmResult) == SQLITE_ROW) {
+		inventoryIDs.push_back(sqlite3_column_int(filmResult, 0)); //first column is the inventory_id, which is an integer
+		filmTitles.push_back(reinterpret_cast<const char*>(sqlite3_column_text(filmResult, 1))); //second column is the film title, which is a string
+	}
+
+	sqlite3_finalize(filmResult); //finalize the prepared statement to release resources
+
+
+	if (inventoryIDs.empty()) {
+    cout << "There are no available movies for rental." << endl;
+    return;
+	}
+
+	//movie menu
+	cout << "Please choose the film you want to rent (enter 0 to go to the next page): " << endl;
+	//displaying film information
+	for (int i = 0; i < inventoryIDs.size(); i++) {
+		cout << i + 1 << ". " << inventoryIDs[i] << " - " << filmTitles[i] << endl;
+	}
+
+	int filmChoice = 0;
+	cout << "Enter Choice: ";
+	cin >> filmChoice;
+
+	//validate user input for film choice
+	while (!cin || filmChoice < 1 || filmChoice > inventoryIDs.size()) {
+		//clear the error state of cin and ignore the rest of the line to prevent infinite loop
+		if (!cin) {
+			cin.clear();
+			cin.ignore(INT_MAX, '\n');
+		}
+		cout << "That is not a valid choice! Try again!" << endl;
+		cout << "Enter Choice: ";
+		cin >> filmChoice;
+	}
+
+	int selectedInventoryID = inventoryIDs[filmChoice - 1]; //adjust for 0-based index
+
+	
+	//staff 
+	vector<int> staffIDs;
+	vector<string> staffFirstNames;
+	vector<string> staffLastNames;
+
+	string staffQuery = "SELECT staff_id, first_name, last_name FROM staff ORDER BY staff_id";
+
+	sqlite3_stmt *staffResult = nullptr; //handle for the prepared statement
+
+	if (sqlite3_prepare_v2(db, staffQuery.c_str(), -1, &staffResult, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(staffResult); 
+		return;
+	}
+
+	while (sqlite3_step(staffResult) == SQLITE_ROW) {
+		staffIDs.push_back(sqlite3_column_int(staffResult, 0)); //first column is the staff_id, which is an integer
+		staffFirstNames.push_back(reinterpret_cast<const char*>(sqlite3_column_text(staffResult, 1))); //second column is the first_name, which is a string
+		staffLastNames.push_back(reinterpret_cast<const char*>(sqlite3_column_text(staffResult, 2))); //third column is the last_name, which is a string
+	}
+	sqlite3_finalize(staffResult); //finalize the prepared statement to release resources
+
+	if (staffIDs.empty()) {
+    	cout << "There are no staff members available." << endl;
+    	return;
+	}
+
+	cout << "Please choose the staff member logging the transaction:" << endl;
+	
+	for (int i = 0; i < staffIDs.size(); i++) {
+		cout << i + 1 << ". " << staffIDs[i] << " - " << staffFirstNames[i] << " " << staffLastNames[i] << endl;
+	}
+
+	int staffChoice = 0;
+	cout << "Enter Choice: ";
+	cin >> staffChoice;
+
+	//validate user input for staff choice
+	while (!cin || staffChoice < 1 || staffChoice > staffIDs.size()) {
+		//clear the error state of cin and ignore the rest of the line to prevent infinite loop
+		if (!cin) {
+			cin.clear();
+			cin.ignore(INT_MAX, '\n');
+		}
+		cout << "That is not a valid choice! Try again!" << endl;
+		cout << "Enter Choice: ";
+		cin >> staffChoice;
+	}
+
+	int selectedStaffID = staffIDs[staffChoice - 1]; //default to the first staff member if none is selected
+
+
+	//retriving rental price 
+	string amountQuery = "SELECT film.rental_rate FROM inventory "
+		"JOIN film ON inventory.film_id = film.film_id "
+		"WHERE inventory.inventory_id = ?"; //placeholder
+
+	sqlite3_stmt *amountResult = nullptr; //handle for the prepared statement
+
+	if (sqlite3_prepare_v2(db, amountQuery.c_str(), -1, &amountResult, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(amountResult); 
+		return;
+	}
+
+
+	//retriving actual inventory ID
+	if (sqlite3_bind_int(amountResult, 1, selectedInventoryID) != SQLITE_OK) {
+		cout << "There was an error binding the inventory ID: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(amountResult);
+		return;
+	}
+
+	//retriving rental rate 
+	double rentalRate = 0.0;
+
+	if (sqlite3_step(amountResult) == SQLITE_ROW) {
+		rentalRate = sqlite3_column_double(amountResult, 0); //first column is the rental_rate, which is a double
+		cout << "The rental rate for the selected movie is: $" << fixed << setprecision(2) << rentalRate << endl;
+	}
+
+	sqlite3_finalize(amountResult); //finalize the prepared statement to release resources
+
+	//beginning transaction 
+
+	char *errMsg = nullptr;
+
+	if (sqlite3_exec(db, "BEGIN TRANSACTION;", NULL, NULL, &errMsg) != SQLITE_OK) {
+    	cout << "Transaction error: " << errMsg << endl;
+    	sqlite3_free(errMsg);
+    	return;
+	}
+
+	//inserting new row in rental table
+	string rentalQuery = "INSERT INTO rental "
+    "(rental_date, inventory_id, customer_id, return_date, staff_id) "
+    "VALUES (datetime('now'), ?, ?, NULL, ?)";
+
+	sqlite3_stmt *rentalResult = nullptr;
+
+	if (sqlite3_prepare_v2(db, rentalQuery.c_str(), -1, &rentalResult, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(rentalResult); 
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+	if (sqlite3_bind_int(rentalResult, 1, selectedInventoryID) != SQLITE_OK ||
+		sqlite3_bind_int(rentalResult, 2, selectedCustomerID) != SQLITE_OK ||
+		sqlite3_bind_int(rentalResult, 3, selectedStaffID) != SQLITE_OK) {
+		cout << "There was an error binding the parameters: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(rentalResult);
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+
+	if (sqlite3_step(rentalResult) != SQLITE_DONE) {
+		cout << "There was an error inserting the rental: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(rentalResult);
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+
+	sqlite3_finalize(rentalResult); //finalize the prepared statement to release resources
+
+	//after a successful transaction, retrieve rental record we just inserted
+	sqlite3_int64 rentalID = sqlite3_last_insert_rowid(db); //get the last inserted row ID for the rental
+
+	//payment
+	
+	string paymentQuery = "INSERT INTO payment "
+    "(customer_id, staff_id, rental_id, amount, payment_date) "
+    "VALUES (?, ?, ?, ?, datetime('now'))";
+
+	sqlite3_stmt *paymentResult = nullptr;
+
+	if (sqlite3_prepare_v2(db, paymentQuery.c_str(), -1, &paymentResult, NULL) != SQLITE_OK) { //check if the database connection was successful
+		cout << "There was an error: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(paymentResult); 
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+	if (sqlite3_bind_int(paymentResult, 1, selectedCustomerID) != SQLITE_OK ||
+		sqlite3_bind_int(paymentResult, 2, selectedStaffID) != SQLITE_OK ||
+		sqlite3_bind_int64(paymentResult, 3, rentalID) != SQLITE_OK ||
+		sqlite3_bind_double(paymentResult, 4, rentalRate) != SQLITE_OK) {
+		cout << "There was an error binding the parameters: " << sqlite3_errmsg(db) << endl;
+		sqlite3_finalize(paymentResult);
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+	if (sqlite3_step(paymentResult) != SQLITE_DONE) {
+    	cout << "There was an error inserting the payment: " << sqlite3_errmsg(db) << endl;
+    	sqlite3_finalize(paymentResult);
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+    	return;
+	}
+
+	sqlite3_finalize(paymentResult);
+
+	sqlite3_int64 paymentID = sqlite3_last_insert_rowid(db);
+
+
+	if (sqlite3_exec(db, "COMMIT;", NULL, NULL, &errMsg) != SQLITE_OK) {
+		cout << "There was an error committing the transaction: " << errMsg << endl;
+		sqlite3_free(errMsg);
+		errMsg = nullptr;
+		sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+		return;
+	}
+
+	cout << "Rental successfully added!" << endl;
+	cout << "Rental ID: " << rentalID << endl;
+	cout << "Payment ID: " << paymentID << endl;
+
+
+}
+	
 
 
 
